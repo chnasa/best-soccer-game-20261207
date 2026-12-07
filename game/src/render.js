@@ -166,28 +166,30 @@ function drawBall(ctx, world) {
 }
 
 function drawPlayers(ctx, world) {
+  // Pass 1: the markers — kit circle, trim ring, SHIRT NUMBER (1-5 per
+  // team, so every player has a visible identity), facing tick.
   for (let t = 0; t < 2; t += 1) {
     const team = world.teams[t];
-    for (const p of world.players[t]) {
+    world.players[t].forEach((p, i) => {
       // Shadow.
       ctx.fillStyle = 'rgba(0,0,0,0.22)';
       ctx.beginPath(); ctx.ellipse(p.x, p.y + 12, 13, 5, 0, 0, Math.PI * 2); ctx.fill();
       const squash = p.squash || 0;
       const r = 15 * (1 + squash * 0.12);
-      // Controlled player: a bright ring + name so the eye finds them.
+      // Controlled player: a bright ring so the eye finds them.
       if (world.controlled === p) {
         ctx.strokeStyle = '#ffd23e'; ctx.lineWidth = 3;
         ctx.beginPath(); ctx.arc(p.x, p.y, r + 6, 0, Math.PI * 2); ctx.stroke();
       }
-      // Kit: team colour body, trim ring, white number.
+      // Kit: team colour body, trim ring, white shirt number.
       ctx.fillStyle = team.colour;
       ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = team.trim; ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.arc(p.x, p.y, r - 1, 0, Math.PI * 2); ctx.stroke();
       ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 13px sans-serif';
+      ctx.font = 'bold 14px sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(p.role, p.x, p.y);
+      ctx.fillText(String(i + 1), p.x, p.y + 0.5);
       // Facing tick.
       ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + Math.cos(p.facing) * (r + 5), p.y + Math.sin(p.facing) * (r + 5)); ctx.stroke();
@@ -197,16 +199,62 @@ function drawPlayers(ctx, world) {
         ctx.fillRect(p.x - 18, p.y + r + 6, 36, 5);
         ctx.fillStyle = p.stamina > 30 ? '#7CFC00' : '#ff8a5c';
         ctx.fillRect(p.x - 18, p.y + r + 6, 36 * (p.stamina / 100), 5);
-        ctx.fillStyle = '#1d2b3a';
-        ctx.font = 'bold 11px sans-serif';
-        ctx.fillText(p.name, p.x, p.y - r - 12);
       }
-      // Ball carrier: a small white dot at their feet.
+      // Ball carrier: a small gold dot at their feet.
       if (p.hasBall) {
         ctx.fillStyle = '#ffd23e';
         ctx.beginPath(); ctx.arc(p.x, p.y + r + 2, 3, 0, Math.PI * 2); ctx.fill();
       }
+    });
+  }
+  // Pass 2 lives in drawPlayerNames (called last, after the HUD and the
+  // GOAL banner, so a banner never hides a name).
+}
+
+// FIRST NAME above every marker. Short (first name only), bold,
+// dark-outlined so it stays readable on the green pitch and at
+// contact-sheet size (768x480). The ball carrier's name is gold, so the
+// ball is easy to track. Drawn LAST (after HUD, banner, ticker) so no
+// element ever hides a name. When two players stand close, their labels
+// stack upward instead of printing over each other; labels never go above
+// the HUD bar (y 64) or below the marker.
+function drawPlayerNames(ctx, world) {
+  ctx.font = 'bold 13px sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  const labels = [];
+  const markers = [];
+  for (let t = 0; t < 2; t += 1) {
+    for (const p of world.players[t]) {
+      const r = 15 * (1 + (p.squash || 0) * 0.12);
+      markers.push({ x: p.x, y: p.y, r });
+      labels.push({
+        x: p.x, y: p.y - r - 13, own: markers.length - 1,
+        text: p.name.split(' ')[0].toUpperCase(),
+        carrier: p.hasBall,
+        w: ctx.measureText(p.name.split(' ')[0].toUpperCase()).width + 6,
+      });
     }
+  }
+  labels.sort((a, b) => a.y - b.y || a.x - b.x);
+  const placed = [];
+  for (const lb of labels) {
+    let y = lb.y;
+    for (let guard = 0; guard < 12; guard += 1) {
+      const labelClash = placed.find((o) => Math.abs(y - o.y) < 15 && Math.abs(lb.x - o.x) < (lb.w + o.w) / 2);
+      const markerClash = markers.some((m, mi) => mi !== lb.own
+        && Math.abs(y - m.y) < m.r + 10 && Math.abs(lb.x - m.x) < m.r + lb.w / 2);
+      if ((!labelClash && !markerClash) || y - 16 < 64) break;
+      y -= 16;
+    }
+    placed.push({ ...lb, y });
+  }
+  for (const lb of placed) {
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.strokeText(lb.text, lb.x, lb.y);
+    ctx.fillStyle = lb.carrier ? '#ffd23e' : '#ffffff';
+    ctx.fillText(lb.text, lb.x, lb.y);
   }
 }
 
@@ -236,7 +284,7 @@ function drawHud(ctx, world) {
   ctx.font = 'bold 13px sans-serif';
   ctx.fillStyle = '#5b7d9c';
   ctx.fillText(`${world.mode.name}  ·  SHOTS ${world.stats.shots[0]}–${world.stats.shots[1]}  ·  FOULS ${world.stats.fouls[0]}–${world.stats.fouls[1]}`, 16, 46);
-  // Scoreboard: DOC 2 — 1 SAI · 62:00 · 2nd HALF.
+  // Scoreboard: DOC 2 — 1 SAIL · 62:00 · 2nd HALF.
   const cx = w / 2;
   ctx.textAlign = 'center';
   ctx.font = 'bold 24px sans-serif';
@@ -477,6 +525,7 @@ function drawPens(ctx, world) {
   drawBall(ctx, world);
   drawHud(ctx, world);
   drawTicker(ctx, world);
+  drawPlayerNames(ctx, world);
 }
 
 function drawTraining(ctx, world) {
@@ -503,6 +552,7 @@ function drawTraining(ctx, world) {
   drawBall(ctx, world);
   drawHud(ctx, world);
   drawTicker(ctx, world);
+  drawPlayerNames(ctx, world);
 }
 
 export function createRenderer(canvas) {
@@ -523,6 +573,7 @@ export function createRenderer(canvas) {
       drawHud(ctx, world);
       drawGoalBanner(ctx, world);
       drawTicker(ctx, world);
+      drawPlayerNames(ctx, world); // names last, so the banner never hides one
       if (world.screen === SCREEN_PAUSED) {
         ctx.fillStyle = 'rgba(255,255,255,0.85)';
         ctx.fillRect(0, 0, FIELD.width, FIELD.height);

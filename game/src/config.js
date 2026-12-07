@@ -66,7 +66,7 @@ export const TEAMS = [
     ],
   },
   {
-    id: 'sailors', name: 'SAILORS', short: 'SAI', colour: '#1d5fd6', trim: '#ffffff',
+    id: 'sailors', name: 'SAILORS', short: 'SAIL', colour: '#1d5fd6', trim: '#ffffff',
     kit: 'blue', home: 'Harbour Sailors',
     players: [
       { name: 'Finn Marlow', role: 'GK', speed: 60, shooting: 28, passing: 60, stamina: 80 },
