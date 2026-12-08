@@ -129,6 +129,15 @@ function drawGoals(ctx) {
 
 function drawBall(ctx, world) {
   const b = world.ball;
+  // When owned, the ball is drawn a dribble-step ahead of the carrier's
+  // feet (22px along their facing) so it never hides behind the marker
+  // (panel R2: the ball was barely visible behind SABLE). Render-only:
+  // the sim ball stays glued at +16px; only the picture moves.
+  let bx = b.x; let by = b.y - (b.z || 0);
+  if (b.owner) {
+    bx = b.owner.x + Math.cos(b.owner.facing) * 22;
+    by = b.owner.y + Math.sin(b.owner.facing) * 22 - (b.z || 0);
+  }
   // Trail: the pass that travels, the shot that rises — readable at a glance.
   if (b.trail.length > 1) {
     for (let i = 1; i < b.trail.length; i += 1) {
@@ -140,25 +149,24 @@ function drawBall(ctx, world) {
     }
   }
   // Shadow on the grass, then the ball above it by its height.
-  const by = b.y - (b.z || 0);
   ctx.fillStyle = 'rgba(0,0,0,0.25)';
-  ctx.beginPath(); ctx.ellipse(b.x, b.y + 4, 10 - Math.min(6, (b.z || 0) * 0.08), 4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(bx, by + (b.z || 0) + 4, 10 - Math.min(6, (b.z || 0) * 0.08), 4, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#ffffff';
-  ctx.beginPath(); ctx.arc(b.x, by, 9, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(bx, by, 9, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = '#1d2b3a'; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.arc(b.x, by, 9, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(bx, by, 9, 0, Math.PI * 2); ctx.stroke();
   ctx.fillStyle = '#1d2b3a';
-  ctx.beginPath(); ctx.arc(b.x, by, 3, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(b.x - 5, by - 4, 1.8, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(b.x + 5, by - 4, 1.8, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(b.x, by + 6, 1.8, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(bx, by, 3, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(bx - 5, by - 4, 1.8, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(bx + 5, by - 4, 1.8, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(bx, by + 6, 1.8, 0, Math.PI * 2); ctx.fill();
   // Pass arrow: from the ball to its intended receiver.
   if (b.passTarget) {
     const t = b.passTarget;
     ctx.strokeStyle = 'rgba(255,210,62,0.95)';
     ctx.lineWidth = 3;
     ctx.setLineDash([8, 6]);
-    ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(t.x, t.y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(t.x, t.y); ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = '#ffd23e';
     ctx.beginPath(); ctx.arc(t.x, t.y, 5, 0, Math.PI * 2); ctx.fill();
@@ -174,6 +182,20 @@ function drawPlayers(ctx, world) {
       // Shadow.
       ctx.fillStyle = 'rgba(0,0,0,0.22)';
       ctx.beginPath(); ctx.ellipse(p.x, p.y + 12, 13, 5, 0, 0, Math.PI * 2); ctx.fill();
+      // Speed lines: a sprinting (or fast) player leaves two short streaks
+      // behind them, so a still screenshot still reads as motion (panel R2:
+      // "pemain tidak terlihat bergerak"). Render-only, from velocity.
+      const spd = Math.hypot(p.vx || 0, p.vy || 0);
+      if (p.sprinting === true || spd > 285) {
+        const ux = (p.vx || 0) / (spd || 1); const uy = (p.vy || 0) / (spd || 1);
+        const px = -uy; const py = ux; // perpendicular
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+        ctx.lineWidth = 2.5;
+        for (const off of [-7, 7]) {
+          const sx = p.x - ux * 20 + px * off; const sy = p.y - uy * 20 + py * off;
+          ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx - ux * 14, sy - uy * 14); ctx.stroke();
+        }
+      }
       const squash = p.squash || 0;
       const r = 15 * (1 + squash * 0.12);
       // Controlled player: a bright ring so the eye finds them.
@@ -224,21 +246,42 @@ function drawPlayerNames(ctx, world) {
   ctx.lineJoin = 'round';
   const labels = [];
   const markers = [];
+  const allPlayers = [...world.players[0], ...world.players[1]];
+  // Cluster-aware names (panel R2: names piled up near the ball). Players
+  // within 80px of each other form a group; in a group of 3+, only the
+  // ball carrier and the controlled player keep their name — the rest keep
+  // their shirt number on the marker, so no name ever prints over another.
+  const parent = allPlayers.map((_, i) => i);
+  const find = (a) => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
+  for (let i = 0; i < allPlayers.length; i += 1) {
+    for (let j = i + 1; j < allPlayers.length; j += 1) {
+      if (Math.hypot(allPlayers[i].x - allPlayers[j].x, allPlayers[i].y - allPlayers[j].y) < 80) {
+        parent[find(i)] = find(j);
+      }
+    }
+  }
+  const groupSize = {};
+  for (let i = 0; i < allPlayers.length; i += 1) groupSize[find(i)] = (groupSize[find(i)] || 0) + 1;
   for (let t = 0; t < 2; t += 1) {
     for (const p of world.players[t]) {
       const r = 15 * (1 + (p.squash || 0) * 0.12);
       markers.push({ x: p.x, y: p.y, r });
+      const idx = markers.length - 1;
+      const inBigCluster = groupSize[find(idx)] >= 3;
+      const keepName = !inBigCluster || p.hasBall || world.controlled === p;
       labels.push({
-        x: p.x, y: p.y - r - 13, own: markers.length - 1,
+        x: p.x, y: p.y - r - 13, own: idx,
         text: p.name.split(' ')[0].toUpperCase(),
         carrier: p.hasBall,
         w: ctx.measureText(p.name.split(' ')[0].toUpperCase()).width + 6,
+        hidden: !keepName,
       });
     }
   }
   labels.sort((a, b) => a.y - b.y || a.x - b.x);
   const placed = [];
   for (const lb of labels) {
+    if (lb.hidden) continue;
     let y = lb.y;
     for (let guard = 0; guard < 12; guard += 1) {
       const labelClash = placed.find((o) => Math.abs(y - o.y) < 15 && Math.abs(lb.x - o.x) < (lb.w + o.w) / 2);
